@@ -1,0 +1,13 @@
+# Draft only. Update the source pin after the adapter has merged.
+full_title: "Agent Recovery Bench: Retained Handoff Pair"
+common_title: "ARB Retained"
+description: |
+  Evaluate how an agent resumes a synthetic payment after losing a tool reply.
+  ARB grades the replayed action trace for both possible initial outcomes.
+tasks:
+  - name: arb_retained
+    task_path: examples/inspect_arb/task.py
+source:
+  repository_url: https://github.com/ankitgoelcmu/agent-recovery-bench
+  repository_commit: 80938d650240150945847c6720ddf5c471f8c53d
+  comment: "Tested suite baseline only. Replace with the merged adapter revision before submission."
