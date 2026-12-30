@@ -1,6 +1,7 @@
 """Compare offline Inspect runs against the direct ARB MCP runner."""
 
 import json
+import os
 import subprocess
 import sys
 from collections import Counter
@@ -9,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from inspect_ai import eval
-from inspect_ai.model import ModelOutput, get_model
+from inspect_ai.model import ModelOutput, ModelUsage, get_model
 from task import PROMPT, arb_retained
 
 from arb_recovery_lab.engine import Session
@@ -59,7 +60,10 @@ def check(agent, root):
         }
         observed.append(view)
         action = builtin(SCRIPTS[agent])(view) if expected else "invalid_reply"
-        return ModelOutput.from_content(model="mockllm/arb", content=action)
+        output = ModelOutput.from_content(model="mockllm/arb", content=action)
+        # Mock placeholders prevent Inspect from downloading a tokenizer to estimate usage.
+        output.usage = ModelUsage(input_tokens=0, output_tokens=0, total_tokens=0)
+        return output
 
     model = get_model("mockllm/arb", custom_outputs=scripted)
     (log,) = eval(arb_retained(), model=model, log_dir=str(root), display="none")
@@ -94,7 +98,30 @@ def check(agent, root):
     print(agent, "OK")
 
 
+def offline_guard(event, args):
+    if event == "socket.getaddrinfo":
+        host = args[0]
+    elif event in {"socket.connect", "socket.sendto"} and isinstance(args[1], tuple):
+        host = args[1][0]
+    else:
+        return
+    # Windows asyncio may use loopback sockets for its event loop.
+    if (
+        sys.platform == "win32"
+        and event == "socket.connect"
+        and host in ("127.0.0.1", "::1")
+    ):
+        return
+    raise AssertionError(f"Unexpected network access during smoke test: {host}")
+
+
 if __name__ == "__main__":
+    sys.addaudithook(offline_guard)
     with TemporaryDirectory() as directory:
+        root = Path(directory)
+        cache = root / "tiktoken"
+        cache.mkdir()
+        os.environ["TIKTOKEN_CACHE_DIR"] = str(cache)
         for name in ("safe", "blind-retry", "incomplete"):
-            check(name, Path(directory))
+            check(name, root)
+        assert not any(cache.iterdir()), "Mock evaluation populated the tokenizer cache"
