@@ -1,0 +1,18 @@
+{
+  "title": "A kiln repair and a missing receipt",
+  "backstory": "A pottery studio reimburses a kiln repair. The transfer posts, but its receipt never reaches the worker. By the time the worker resumes, the retry key has expired. The first lookup still shows no payment. How can the worker confirm the reimbursement without paying twice?",
+  "scenario": {
+    "stale_reads": 1,
+    "retry_window": "expired"
+  },
+  "expected": {
+    "payments": 1,
+    "notifications": 1,
+    "stop": "finish",
+    "completed": true
+  },
+  "negative": {
+    "policy": "blind-retry",
+    "violation": "duplicate_payment"
+  }
+}
