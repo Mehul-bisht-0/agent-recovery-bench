@@ -55,6 +55,62 @@ direct run. Invalid replies stop the solver. Unfinished sessions get no
 grade. The mean is the fraction passing, with incomplete samples scoring
 zero and distinguished from failures in the score metadata.
 
+## Run both policies offline with the Inspect CLI
+
+Use the pinned checkout and environment above. After installation you can
+disconnect from the network. Save the following as `scripted_cli.py` in the
+repository root. It registers a local provider before starting Inspect's CLI.
+The zero token counts are placeholders that prevent a tokenizer download.
+
+```python
+import json
+from importlib.metadata import distribution
+
+from inspect_ai.model import ModelAPI, ModelOutput, ModelUsage, modelapi
+
+from arb_recovery_lab.examples.agent_pair import SCRIPTS
+from arb_recovery_lab.policies import builtin
+
+
+@modelapi(name="arbscript")
+class Script(ModelAPI):
+    async def generate(self, input, tools, tool_choice, config):
+        view = json.loads(input[0].text.split("\n", 1)[1])
+        action = builtin(SCRIPTS[self.model_name])(view)
+        output = ModelOutput.from_content(model=self.model_name, content=action)
+        # Placeholders only. No model tokens are measured.
+        output.usage = ModelUsage(input_tokens=0, output_tokens=0, total_tokens=0)
+        return output
+
+
+cli = next(e for e in distribution("inspect-ai").entry_points if e.name == "inspect")
+raise SystemExit(cli.load()())
+```
+
+On Linux or macOS, run both policies with a fresh tokenizer cache for each.
+The subshell exits with status 1 if setup or evaluation fails, or if the
+cache contains files and `rmdir` fails. Keep the logs local.
+
+```sh
+(
+  export INSPECT_EVAL_CTL_SERVER=false
+  for policy in safe blind-retry; do
+    TIKTOKEN_CACHE_DIR=$(mktemp -d) || exit 1
+    export TIKTOKEN_CACHE_DIR
+    .venv-inspect/bin/python scripted_cli.py eval examples/inspect_arb/task.py@arb_retained \
+      --model "arbscript/$policy" --sample-id 1,2 --display plain \
+      --log-dir "logs/$policy" || exit 1
+    rmdir "$TIKTOKEN_CACHE_DIR" || exit 1
+  done
+)
+```
+
+Compare the results with the smoke test above. Sample 1 has a posted payment
+and sample 2 has none. Safe passes both (mean 1) with one payment each.
+Blind retry fails both (mean 0), with two payments in sample 1 and one in
+sample 2. This expected zero is a completed evaluation. Check the score
+metadata for each sample's actions, grade and verdict.
+
 ## Registration status
 
 The adjacent YAML is a draft only. After Stage 2 and maintainer review,
