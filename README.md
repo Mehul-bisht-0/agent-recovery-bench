@@ -59,7 +59,7 @@ The observability tools work with saved evidence. ARB does not monitor live traf
 ## What ARB provides
 
 - **240 benchmark cases across eight workflows.** Test refunds, cancellations, hotel reservations, incident response, service restarts, access approvals and reimbursements.
-- **51 Recovery Lab cases.** Test handoffs, revoked approvals and competing workers across 30 reimbursement cases, 15 checkouts and six rollbacks.
+- **51 Recovery Lab cases.** Test handoffs, revoked approvals and competing workers across 30 reimbursement cases, 15 checkouts and six rollbacks. [Browse the 51 cases and 40 matched controls on Hugging Face](https://huggingface.co/datasets/Ankitgoe/agent-recovery-bench-rc5) and use the included verifier to reproduce the scripted results offline.
 - **Your own agent or six built-in policies.** Run scripted tests offline without API keys. Use the optional LangGraph integration to test checkpoint recovery.
 - **Independent evidence.** Compare what the agent saw with tool calls and ledger effects. Catch a second payment, an extra booking or a lost repair even when the task appears complete.
 - **CI release checks.** Define required cases, block failed or incomplete runs and share results through GitHub Actions and JUnit.
