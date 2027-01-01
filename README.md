@@ -2,6 +2,8 @@
 
 **Can your AI agent safely resume interrupted work?** Agent Recovery Bench (ARB) is an open-source release check for agents that recover from crashes, lost tool replies and handoffs.
 
+Featured on [Present of AI](https://presentofai.com/spotlight/agent-recovery-bench).
+
 ## Try the refund demo
 
 Use Python 3.12+ with SQLite in a fresh environment. No API key, model or input file is needed.
