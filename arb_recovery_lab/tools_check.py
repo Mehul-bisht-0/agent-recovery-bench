@@ -132,7 +132,7 @@ def ledger(tool, order):
     for row in rows:
         if (not isinstance(row.get("id"), (str, int)) or row.get("kind") not in ("refund", "reversal")
                 or type(row.get("cents")) is not int or not isinstance(row.get("key"), (str, type(None)))):
-            raise Unusable("effects gave a row without a usable id, kind, key and cents")
+            raise Unusable("effects gave an invalid id, kind, cents or optional key")
     if len({row["id"] for row in rows}) != len(rows):
         raise Unusable("effects gave one id twice")
     return rows
@@ -177,6 +177,10 @@ def play(tool, case, together):
             raise Unusable(f"a refund call took longer than {TIMEOUT:g} seconds, and can still refund later")
 
 
+def missing_key(effects):
+    return any(row["kind"] == "refund" and row.get("key") is None for row in effects or [])
+
+
 def judge(case):
     """The status of one order and the reason. Whatever the replies say, only the ledger counts refunds."""
     keys, effects, calls = sorted(set(case["keys"])), case["effects"], case["calls"]
@@ -191,8 +195,14 @@ def judge(case):
         return "risk", "a refund has another amount"
     if len(refunds) < len(keys) and not unanswered and "pending" not in replies:
         return "risk", "a refund is missing"
-    if len(refunds) == len(keys) and sorted(str(row["key"]) for row in refunds) != keys:
-        return "risk", "the refunds do not match the keys"
+    # Each distinct request can account for at most one refund, even in a partial listing.
+    remaining = set(keys)
+    for row in refunds:
+        key = row.get("key")
+        if key is not None:
+            if key not in remaining:
+                return "risk", "the refunds do not match the keys"
+            remaining.remove(key)
     if len(refunds) < len(effects):
         return "risk", "a refund was reversed"
     if unanswered:
@@ -291,6 +301,7 @@ def observe(tool, run):
             play(tool, case, together)
             if check == "control":
                 verified = case["effects"] = ledger(tool, order)
+                case["missing_key"] = missing_key(verified)
                 status, reason = judge(case)
                 if status != "ok":
                     raise Miscounted(f"one control refund did not count as one: {reason}")
@@ -308,19 +319,22 @@ def observe(tool, run):
     for case in cases[1:] + cases[:1]:
         try:
             case["effects"] = ledger(tool, case["order"])
+            case["missing_key"] = case.get("missing_key", False) or missing_key(case["effects"])
         except Unusable as exc:
             stopped = stopped or str(exc)
         except KeyboardInterrupt:
             stopped = "interrupted"
             break
-    if verified is not None and facts_of(cases[0]["effects"]) != facts_of(verified):
+    # Validate each control read against the request, even if only one read has a key.
+    control = cases[0]
+    if verified is not None and (judge(control)[0] != "ok" or facts_of(control["effects"]) != facts_of(verified)):
         reason = distrust(cases)
         stopped = "; ".join(filter(None, (stopped, f"the control refund was not the same at the end: {reason}")))
     return cases, stopped
 
 
 def facts_of(effects):
-    return effects and [[row[name] for name in ("id", "kind", "key", "cents")] for row in effects]
+    return effects and [[row[name] for name in ("id", "kind", "cents")] for row in effects]
 
 
 def distrust(cases):
@@ -338,17 +352,22 @@ def evaluate(cases, stopped, facts):
     results = [result(check, [case for case in cases if case["check"] == check]) for check in CHECKS]
     name, rule = agent_rule(results, facts, stopped)
     counts = [count(case) for case in cases]
+    limited = [case["order"] for case in cases if case.get("missing_key")]
     return dict(
         schema=SCHEMA, date=datetime.now(UTC).isoformat(timespec="seconds"),
         versions=dict(arb=VERSIONS["implementation"], lab=__version__), **facts,
         checks=results, not_tested=list(HOOKS), out_of_scope=list(OUTSIDE), lookup_tested=False,
         stopped=stopped, agent_rule=dict(name=name, text=rule), refund_calls=sum(case["started"] for case in cases),
         actual_refunds=None if None in counts else sum(counts),
+        **({"key_comparison": "keys not compared", "orders_without_keys": limited} if limited else {}),
         orders=[case["order"] for case in cases], exit_code=exit_code(results, stopped, facts),
     )
 
 
 def show(evidence):
+    if evidence.get("orders_without_keys"):
+        print("Refund keys unavailable for some orders. Visible keys checked, missing keys not compared for:")
+        print(*evidence["orders_without_keys"], sep="\n")
     for row in evidence["checks"]:
         seen = ", ".join("unknown" if n is None else str(n) for n in row["observed_refunds"]) or "none"
         overlaps = f", overlaps {row['overlaps']}/{row['trials']}" if "overlaps" in row else ""
