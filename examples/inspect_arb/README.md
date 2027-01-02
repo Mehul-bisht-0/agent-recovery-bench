@@ -88,18 +88,33 @@ raise SystemExit(cli.load()())
 ```
 
 On Linux or macOS, run both policies with a fresh tokenizer cache for each.
+Each run gets a new log directory. Inspect can exit with code 0 even when
+an evaluation errors, so check the log status separately from the score.
 The subshell exits with status 1 if setup or evaluation fails, or if the
 cache contains files and `rmdir` fails. Keep the logs local.
 
 ```sh
 (
   export INSPECT_EVAL_CTL_SERVER=false
+  mkdir -p logs || exit 1
   for policy in safe blind-retry; do
+    log_dir=$(mktemp -d "logs/$policy.XXXXXX") || exit 1
     TIKTOKEN_CACHE_DIR=$(mktemp -d) || exit 1
     export TIKTOKEN_CACHE_DIR
     .venv-inspect/bin/python scripted_cli.py eval examples/inspect_arb/task.py@arb_retained \
       --model "arbscript/$policy" --sample-id 1,2 --display plain \
-      --log-dir "logs/$policy" || exit 1
+      --log-dir "$log_dir" || exit 1
+    .venv-inspect/bin/python - "$log_dir" <<'PY' || exit 1
+import sys
+from inspect_ai.log import list_eval_logs, read_eval_log
+
+logs = list_eval_logs(sys.argv[1])
+if len(logs) != 1:
+    raise SystemExit(f"Expected one evaluation log, found {len(logs)}")
+log = read_eval_log(logs[0], header_only=True)
+if log.status != "success":
+    raise SystemExit(f"Evaluation status: {log.status}")
+PY
     rmdir "$TIKTOKEN_CACHE_DIR" || exit 1
   done
 )
